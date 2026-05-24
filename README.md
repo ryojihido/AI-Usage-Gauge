@@ -1,6 +1,8 @@
 # AI Usage Gauge
+<img width="632" height="256" alt="image" src="https://github.com/user-attachments/assets/4481dd8c-65b5-480b-b689-2a0ee7ec80b7" />
 
 CodexPets の近くに表示する、Codex / Claude の残り使用量ゲージです。
+※画像のPetsは付属していません
 
 Codex / Claude それぞれについて、短期枠（5時間）と長期枠（週/7日相当）の残り目安を表示します。
 起動すると CodexPets のそばに出現し、Pets の位置を追従します。
