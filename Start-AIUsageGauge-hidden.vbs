@@ -21,5 +21,5 @@ If Err.Number <> 0 Or probeExit <> 0 Then
 End If
 On Error GoTo 0
 
-command = "pwsh -NoProfile -STA -ExecutionPolicy Bypass -File " & Chr(34) & scriptPath & Chr(34) & " -Placement right"
+command = "pwsh -NoProfile -STA -ExecutionPolicy Bypass -File " & Chr(34) & scriptPath & Chr(34)
 shell.Run command, 0, False

@@ -1,6 +1,6 @@
 # AI Usage Gauge
 
-Unofficial floating usage gauge for Codex Desktop and Claude Code. It follows the Codex pet and shows the remaining short-term and longer-term usage for both tools.
+Unofficial always-on-top usage gauge for Codex and Claude Code on Windows.
 
 Languages: [English](#english) | [日本語](#日本語)
 
@@ -10,248 +10,140 @@ Languages: [English](#english) | [日本語](#日本語)
 
 ### What It Does
 
-AI Usage Gauge is a small always-on-top Windows overlay.
+AI Usage Gauge is a small overlay that stays on your desktop and shows:
 
-It:
+- Codex: remaining 5-hour and 7-day usage (only the 7-day window when the plan returns only that), plus the plan name (Plus, Business, ...)
+- Claude Code: remaining 5-hour and 7-day usage
 
-- follows the Codex Desktop pet
-- shows remaining Codex and Claude usage for the 5-hour window
-- shows remaining Codex longer-term usage and Claude 7-day usage
-- updates usage periodically without increasing request frequency aggressively
-- can be moved manually by dragging
+Values are remaining percent of each usage window (`100 - used percent`), not token counts.
 
-The Codex gauge reads:
+### What's New in v2
 
-- `primary_window.used_percent` as the 5-hour usage
-- `secondary_window.used_percent` as the longer-term usage
-
-The Claude gauge sends a minimal Claude Code OAuth-authenticated Messages API request and reads:
-
-- `anthropic-ratelimit-unified-5h-utilization` as the 5-hour usage
-- `anthropic-ratelimit-unified-7d-utilization` as the 7-day usage
-
-It displays remaining percent as:
-
-```text
-100 - used_percent
-```
+- The Codex pet-following mode is gone. The gauge is a standalone desktop overlay, and its dragged position is saved for the next start.
+- The Codex plan name is shown next to "Codex rate", so you can tell which account's limits you are looking at when you switch between accounts.
+- Claude usage is read from the same endpoint Claude Code's `/usage` uses. The gauge no longer sends a model request, so checking does not use Claude quota.
+- The gauge never refreshes or rewrites Claude Code's credentials. Claude Code refreshes its own tokens. When the login has expired, double-click the Claude section to open `claude auth login` (browser sign-in).
+- Scripts to register and remove a logon auto-start task.
+- The `-Placement` option was removed. When upgrading from v0.1.0, replace every file; an old `Start-AIUsageGauge-hidden.vbs` still passes `-Placement` and v2 then fails to start without a visible error.
 
 ### Requirements
 
 - Windows
 - PowerShell 7 for Windows (`pwsh`)
-- Codex Desktop app
-- Codex pet/avatar overlay enabled
-- A local Codex login at:
-
-```text
-C:\Users\<you>\.codex\auth.json
-```
-
-- A Codex state file at:
-
-```text
-C:\Users\<you>\.codex\.codex-global-state.json
-```
-
-Pet-following works only when Codex Desktop writes `electron-avatar-overlay-bounds` to that state file. If Codex changes its internal state format, following may stop working.
-
-- For the Claude gauge, a local Claude Code OAuth login at:
-
-```text
-C:\Users\<you>\.claude\.credentials.json
-```
-
-If `CLAUDE_CONFIG_DIR` is set, the script reads `.credentials.json` from that directory instead.
+- For the Codex gauge: Codex (Desktop or CLI) signed in with a ChatGPT account
+- For the Claude gauge: Claude Code signed in with a Claude account (Pro, Max, ...). API-key-only setups cannot show the Claude gauge.
 
 ### How To Run
 
-Download the full repository or release ZIP. Keep these launcher files in the same folder as `Start-AIUsageGauge.ps1`.
+Download the whole repository or release ZIP and keep every file in one folder.
 
-For first run, use the terminal launcher so missing prerequisites are visible:
+First run, with a terminal so missing prerequisites are visible:
 
 ```powershell
 .\Start-AIUsageGauge.cmd
 ```
 
-No terminal window:
+Without a terminal window:
 
 ```powershell
 .\Start-AIUsageGauge-hidden.vbs
 ```
 
-With a terminal window:
+Refresh interval in seconds (default 300):
 
 ```powershell
-pwsh -STA -ExecutionPolicy Bypass -File .\Start-AIUsageGauge.ps1
+pwsh -STA -ExecutionPolicy Bypass -File .\Start-AIUsageGauge.ps1 -RefreshSeconds 300
 ```
 
-Options:
+Start at logon (registers the task `AIUsageGaugeAutoStart`, 30 seconds after logon):
 
 ```powershell
-pwsh -STA -ExecutionPolicy Bypass -File .\Start-AIUsageGauge.ps1 -Placement right -RefreshSeconds 60
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\Install-AIUsageGaugeStartup.ps1
 ```
 
-Do not distribute only `Start-AIUsageGauge-hidden.vbs`; it is only a launcher for `Start-AIUsageGauge.ps1`.
+Remove it:
+
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\Uninstall-AIUsageGaugeStartup.ps1
+```
 
 ### Controls
 
-- Left-drag: move the gauge manually
-- Right-click: close the gauge
+- Drag: move the gauge. The position is saved to `%LOCALAPPDATA%\AIUsageGauge\position.json`.
+- Right-click: close the gauge.
+- Double-click the Claude section: only while it shows `login: double-click` or `expired: open Claude Code`, opens PowerShell running `claude auth login`. The gauge picks up the new login within seconds.
 
-If you drag the gauge, it remembers the offset relative to the pet for the current run.
+To reset the position, close the gauge and delete `position.json`. If the saved position is off-screen (for example after a monitor change), the gauge starts at the bottom-right of the primary work area.
+
+### Claude Status Line
+
+| Text | Meaning | What to do |
+|---|---|---|
+| `reset ...` | OK | Nothing |
+| `expired: open Claude Code` | The access token expired | Start Claude Code; it refreshes the token and the gauge updates |
+| `login: double-click` | Signed out | Double-click and sign in in the browser |
+| `unavailable` | Could not read usage | Hover for the reason |
+
+### How It Works
+
+- Codex: reads the access token and `account_id` from `%USERPROFILE%\.codex\auth.json` and calls `https://chatgpt.com/backend-api/wham/usage` for that account. The windows in `rate_limit` are shown by duration (`limit_window_seconds`). The plan label comes from `plan_type` in the same response and follows Codex's own status names (`plus` → Plus, `team` → Business, `self_serve_business_usage_based` → Business, `business` → Enterprise, ...). Unknown values are shown as returned.
+- Claude: reads `claudeAiOauth` from Claude Code's `.credentials.json` (in `%USERPROFILE%\.claude`, or `CLAUDE_CONFIG_DIR` if set) and calls `https://api.anthropic.com/api/oauth/usage`. `five_hour.utilization` and `seven_day.utilization` (0–100) are the used percent.
+- Usage is refreshed every five minutes, and within seconds after `auth.json` or `.credentials.json` is rewritten.
+
+Neither endpoint is a published API. A Codex, Claude Code, or API update may break the gauge without notice.
 
 ### Security
 
-- The script reads your local Codex `auth.json` at refresh time.
-- It uses the local Codex access token only to call the Codex usage endpoint.
-- The script reads your local Claude Code `.credentials.json` at refresh time.
-- It uses the Claude Code OAuth access token only to call the Anthropic Messages API and read rate-limit headers.
-- The Claude check sends a tiny model request, so it may count as Claude usage.
-- If the Claude OAuth token expires, the script may refresh it and write the refreshed values back to Claude Code's credentials file.
-- It does not print, upload, or commit tokens.
-- Do not share your real `.codex` folder.
-- Do not share your real `.claude` folder.
-- Do not commit `auth.json`, logs, SQLite files, cookies, cache files, screenshots, or copied app state.
-- Review scripts before running them, especially if you received them from someone else.
+- The gauge only reads the credential files. It never writes them, prints tokens, or sends them anywhere except OpenAI and Anthropic.
+- The only file the gauge writes is its own `position.json`.
+- Never share your `.codex` or `.claude` folders, `auth.json`, or `.credentials.json`.
+
+### License
+
+MIT License. You are free to modify and adapt it, and to publish or redistribute modified versions (keep the copyright notice in LICENSE when redistributing).
 
 ### Disclaimer
 
-This is an unofficial helper and is not affiliated with, endorsed by, or supported by OpenAI.
-
-It depends on internal Codex Desktop state files, local Claude Code credential storage, and the current ChatGPT/Codex and Anthropic API behavior:
-
-```text
-https://chatgpt.com/backend-api/wham/usage
-https://api.anthropic.com/v1/messages
-```
-
-These details may change without notice. The tool may stop working after a Codex Desktop, Claude Code, or API update.
+This is an unofficial helper. It is not affiliated with, endorsed by, or supported by OpenAI or Anthropic.
 
 ---
 
 ## 日本語
 
-### これは何？
+使い方は [README](../README.md) を参照してください。ここでは取得の仕組みを補足します。
 
-AI Usage Gauge は、Codex Desktop のペット横に表示する、Codex Desktop と Claude Code 向けの非公式の小さな使用量ゲージです。
+### Codex
 
-できること:
+- `%USERPROFILE%\.codex\auth.json` のアクセストークンと `account_id` を使い、そのアカウントの使用量を `https://chatgpt.com/backend-api/wham/usage` から取得します。応答の `account_id` が `auth.json` と違う場合はエラーにします。
+- `rate_limit` 内の枠を `limit_window_seconds` の短い順に表示します。返らない枠は表示しません。
+- プラン名は同じ応答の `plan_type` から作り、Codex 本体のステータス表示名に合わせています。
 
-- Codex Desktop のペットに追従する
-- Codex と Claude の短期枠（5時間）の残り目安を表示する
-- Codex の長期枠と Claude の7日枠の残り目安を表示する
-- 使用量は定期更新しつつ、APIアクセスは増やしすぎない
-- ドラッグで手動位置調整できる
+| `plan_type` | 表示 |
+|---|---|
+| `plus` | Plus |
+| `team`, `self_serve_business_usage_based` | Business |
+| `self_serve_business_prolite` | Business+ |
+| `pro` / `prolite` / `promax` | Pro 200 / Pro 100 / Pro 500 |
+| `business`, `enterprise` | Enterprise |
+| `free` / `go` / `edu` | Free / Go / Edu |
+| それ以外 | 返ってきた値をそのまま表示 |
 
-Codex で取得している値:
+### Claude
 
-- `primary_window.used_percent`: 5時間枠の使用済み%
-- `secondary_window.used_percent`: 長期枠の使用済み%
+- Claude Code の `.credentials.json`（`%USERPROFILE%\.claude`、`CLAUDE_CONFIG_DIR` を設定していればそのフォルダ）の `claudeAiOauth` を読み、`https://api.anthropic.com/api/oauth/usage` を呼びます。Claude Code の `/usage` と同じ値です。
+- `five_hour.utilization` / `seven_day.utilization`（0〜100）が使用済み%です。
+- アクセストークンの期限（`expiresAt`）が切れていても、リフレッシュトークン（`refreshTokenExpiresAt`）が有効なら `expired: open Claude Code`、無効なら `login: double-click` と表示します。サーバーが 401 を返した場合も `login: double-click` です。
+- ゲージはトークンを更新・書き戻ししません。
 
-Claude で取得している値:
+### 更新タイミング
 
-- `anthropic-ratelimit-unified-5h-utilization`: 5時間枠の使用済み率
-- `anthropic-ratelimit-unified-7d-utilization`: 7日枠の使用済み率
+- 標準で5分ごとに取得します（`-RefreshSeconds`、最小15秒）。
+- `auth.json` / `.credentials.json` の更新を2秒ごとに確認し、書き込みが落ち着いてから取り直します。
 
-Claude 側は、Claude Code のOAuth資格情報で最小の Messages API リクエストを送り、そのレスポンスヘッダーから読み取ります。
+### ライセンス
 
-表示している値:
-
-```text
-100 - used_percent
-```
-
-つまり「残り%」です。
-
-### 動作環境
-
-- Windows
-- PowerShell 7 for Windows (`pwsh`)
-- Codex Desktop アプリ
-- Codex のペット/アバター表示が有効
-- ローカルに Codex のログイン情報があること:
-
-```text
-C:\Users\<you>\.codex\auth.json
-```
-
-- ローカルに Codex の状態ファイルがあること:
-
-```text
-C:\Users\<you>\.codex\.codex-global-state.json
-```
-
-ペット追従は、Codex Desktop がこの状態ファイルに `electron-avatar-overlay-bounds` を保存している場合に動きます。Codex 側の内部仕様が変わると、追従できなくなる可能性があります。
-
-- Claude ゲージを使う場合、ローカルに Claude Code のOAuthログイン情報があること:
-
-```text
-C:\Users\<you>\.claude\.credentials.json
-```
-
-`CLAUDE_CONFIG_DIR` を設定している場合は、そのディレクトリの `.credentials.json` を読みます。
-
-### 起動方法
-
-リポジトリ一式、または release ZIP 全体をダウンロードしてください。ランチャーファイルは `Start-AIUsageGauge.ps1` と同じフォルダに置く必要があります。
-
-初回は、前提条件不足が見えるようにターミナルありのランチャーがおすすめです:
-
-```powershell
-.\Start-AIUsageGauge.cmd
-```
-
-ターミナルを出さずに起動:
-
-```powershell
-.\Start-AIUsageGauge-hidden.vbs
-```
-
-ターミナルありで起動:
-
-```powershell
-pwsh -STA -ExecutionPolicy Bypass -File .\Start-AIUsageGauge.ps1
-```
-
-オプション指定:
-
-```powershell
-pwsh -STA -ExecutionPolicy Bypass -File .\Start-AIUsageGauge.ps1 -Placement right -RefreshSeconds 60
-```
-
-`Start-AIUsageGauge-hidden.vbs` だけを配布しても動きません。これは `Start-AIUsageGauge.ps1` を起動するためのランチャーです。
-
-### 操作
-
-- 左ドラッグ: ゲージを手動で動かす
-- 右クリック: ゲージを閉じる
-
-ドラッグした場合、その起動中は「ペットからの相対位置」として追従します。
-
-### セキュリティ
-
-- スクリプトは更新時にローカルの Codex `auth.json` を読みます。
-- Codex のアクセストークンは、使用量エンドポイントを読むためだけに使います。
-- スクリプトは更新時にローカルの Claude Code `.credentials.json` を読みます。
-- Claude Code のOAuthアクセストークンは、Anthropic Messages API を呼び、レート制限ヘッダーを読むためだけに使います。
-- Claude 側の確認は小さなモデルリクエストを送るため、Claude の使用量に含まれる可能性があります。
-- Claude のOAuthトークンが期限切れの場合、refreshして Claude Code の認証ファイルへ書き戻す場合があります。
-- トークンを表示、アップロード、Gitコミットする処理はありません。
-- 自分の `.codex` フォルダを共有しないでください。
-- 自分の `.claude` フォルダを共有しないでください。
-- `auth.json`、ログ、SQLite、Cookie、Cache、スクリーンショット、コピーしたアプリ状態ファイルを Git に入れないでください。
-- 誰かから受け取った場合は、実行前にスクリプトの中身を確認してください。
+MIT License です。改変・改造は自由です。改造版の公開・再配布もできます（再配布する場合は LICENSE の著作権表示を残してください）。
 
 ### 免責
 
-これは非公式ツールです。OpenAI 公式のツールではなく、OpenAI による保証やサポートもありません。
-
-Codex Desktop の内部状態ファイル、Claude Code のローカル認証ファイル、現在の ChatGPT/Codex と Anthropic API の挙動に依存しています。
-
-```text
-https://chatgpt.com/backend-api/wham/usage
-https://api.anthropic.com/v1/messages
-```
-
-これらの仕様は予告なく変わる可能性があります。Codex Desktop、Claude Code、またはAPIのアップデート後に動かなくなる場合があります。
+非公式ツールです。どちらのエンドポイントも公開 API ではないため、予告なく動かなくなる可能性があります。

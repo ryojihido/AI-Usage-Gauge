@@ -1,4 +1,4 @@
-# Never commit local Codex state, auth, logs, caches, or copied pet assets.
+# Never commit local Codex / Claude Code state, credentials, logs, or caches.
 .codex/
 .claude/
 auth.json
